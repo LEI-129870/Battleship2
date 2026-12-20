@@ -1,111 +1,149 @@
 # 129870 - Vasco Guedes
-name: Pipeline Completa CI/CD - 129870
+name: Complete Workflow 129870
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
+
+env:
+  IMAGE_NAME: battleship-game
 
 jobs:
-  build-and-test:
+  # 1) Checkout + dependências + compilar + testes
+  build-test:
     runs-on: ubuntu-latest
     steps:
-      - name: Obter codigo fonte
-        uses: actions/checkout@v5
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Preparar ambiente Java
-        uses: actions/setup-java@v5
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: '21'
+          distribution: 'temurin'
+          java-version: '17'
           cache: maven
 
-      - name: Validar dependencias do projeto
+      - name: Verificar dependências
         run: mvn -B dependency:resolve
 
-      - name: Compilar aplicacao
+      - name: Compilar
         run: mvn -B clean compile
 
-      - name: Correr testes unitarios
+      - name: Testes unitários
         run: mvn -B test
 
-  quality-and-container:
-    needs: build-and-test
+  # 2) Quality Gate no SonarQube Cloud
+  sonar:
+    needs: build-test
     runs-on: ubuntu-latest
     steps:
-      - name: Obter codigo fonte
-        uses: actions/checkout@v5
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Preparar ambiente Java
-        uses: actions/setup-java@v5
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: '21'
+          distribution: 'temurin'
+          java-version: '17'
           cache: maven
 
-      - name: Analise e Quality Gate no SonarQube Cloud
+      - name: Análise + Quality Gate
         env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN_129829 }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: >
-          mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
+          mvn -B verify
+          org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
           -Dsonar.host.url=https://sonarcloud.io
-          -Dsonar.organization=lei-129870
-          -Dsonar.projectKey=lei-129870_battleship2-129870
+          -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
+          -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
           -Dsonar.qualitygate.wait=true
 
-      - name: Autenticar no Docker Hub
+  # 3) Construir e publicar a imagem Docker
+  docker:
+    needs: sonar
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: maven
+
+      - name: Gerar o JAR
+        run: mvn -B clean package -DskipTests
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login no Docker Hub
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Construir e enviar imagem Docker
+      - name: Build e push da imagem
         uses: docker/build-push-action@v6
         with:
           context: .
           push: true
           tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/battleship-game:latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/battleship-game:${{ github.sha }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
 
-  pages-update:
-    needs: quality-and-container
+  # 4) Documentação no GitHub Pages
+  pages:
+    needs: docker
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.pages_deploy.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Obter codigo fonte
-        uses: actions/checkout@v5
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Preparar ambiente Java
-        uses: actions/setup-java@v5
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: '21'
+          distribution: 'temurin'
+          java-version: '17'
           cache: maven
 
-      - name: Atualizar javadoc em docs/apidocs
+      - name: Gerar site Maven + Javadoc
         run: |
-          mvn -B -q javadoc:javadoc -Ddoclint=none -Dmaven.javadoc.failOnError=false
-          JAVADOC_DIR=$(find target -type d -name apidocs | head -1)
-          rm -rf docs/apidocs
-          cp -r "$JAVADOC_DIR" docs/apidocs
+          mvn -B site
+          mvn -B javadoc:javadoc
 
-      - name: Empacotar pasta docs para o Pages
+      - name: Montar pasta do site
+        run: |
+          mkdir -p _site
+          if [ -d docs ]; then cp -r docs/. _site/; fi
+          if [ -d target/site ]; then cp -rn target/site/. _site/; fi
+          if [ -f index.html ]; then cp index.html _site/index.html; fi
+
+      - name: Configurar Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload do artefacto
         uses: actions/upload-pages-artifact@v3
         with:
-          path: docs
+          path: _site
 
-      - name: Publicar no GitHub Pages
-        id: pages_deploy
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
         uses: actions/deploy-pages@v4
       - name: Publicar no GitHub Pages
         id: pages_deploy
