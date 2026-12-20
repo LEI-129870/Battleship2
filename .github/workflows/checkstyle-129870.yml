@@ -1,4 +1,4 @@
-# 129870 - Nome do Aluno
+# 129870 - Vasco Guedes
 name: Checkstyle Gate 129870
 on:
   pull_request:
