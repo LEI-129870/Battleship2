@@ -12,7 +12,6 @@ env:
   IMAGE_NAME: battleship-game
 
 jobs:
-  # 1) Checkout + dependências + compilar + testes
   build-test:
     runs-on: ubuntu-latest
     steps:
@@ -26,16 +25,15 @@ jobs:
           java-version: '17'
           cache: maven
 
-      - name: Verificar dependências
+      - name: Verificar dependencias
         run: mvn -B dependency:resolve
 
       - name: Compilar
         run: mvn -B clean compile
 
-      - name: Testes unitários
+      - name: Testes unitarios
         run: mvn -B test
 
-  # 2) Quality Gate no SonarQube Cloud
   sonar:
     needs: build-test
     runs-on: ubuntu-latest
@@ -52,7 +50,7 @@ jobs:
           java-version: '17'
           cache: maven
 
-      - name: Análise + Quality Gate
+      - name: Analise e Quality Gate
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: >
@@ -63,7 +61,6 @@ jobs:
           -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
           -Dsonar.qualitygate.wait=true
 
-  # 3) Construir e publicar a imagem Docker
   docker:
     needs: sonar
     runs-on: ubuntu-latest
@@ -99,7 +96,6 @@ jobs:
             ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:latest
             ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
 
-  # 4) Documentação no GitHub Pages
   pages:
     needs: docker
     runs-on: ubuntu-latest
@@ -121,7 +117,7 @@ jobs:
           java-version: '17'
           cache: maven
 
-      - name: Gerar site Maven + Javadoc
+      - name: Gerar site Maven e Javadoc
         run: |
           mvn -B site
           mvn -B javadoc:javadoc
@@ -143,8 +139,4 @@ jobs:
 
       - name: Deploy
         id: deployment
-        uses: actions/deploy-pages@v4
-        uses: actions/deploy-pages@v4
-      - name: Publicar no GitHub Pages
-        id: pages_deploy
         uses: actions/deploy-pages@v4
