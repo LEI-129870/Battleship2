@@ -1,9 +1,12 @@
-#129870 Nome do Aluno
+# 129870 - Nome do Aluno
 name: Checkstyle Gate 129870
 on:
   pull_request:
   push:
     branches: [main]
+
+permissions:
+  contents: read
 
 jobs:
   checkstyle:
