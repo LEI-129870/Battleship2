@@ -1,0 +1,109 @@
+# 129870 - Vasco Guedes
+name: Pipeline Completa CI/CD - 129870
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obter codigo fonte
+        uses: actions/checkout@v4
+
+      - name: Preparar ambiente Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Validar dependencias do projeto
+        run: mvn -B dependency:resolve
+
+      - name: Compilar aplicacao
+        run: mvn -B clean compile
+
+      - name: Correr testes unitarios
+        run: mvn -B test
+
+  quality-and-container:
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obter codigo fonte
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Preparar ambiente Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Analise e Quality Gate no SonarQube Cloud
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN_129829 }}
+        run: >
+          mvn -B sonar:sonar
+          -Dsonar.host.url=https://sonarcloud.io
+          -Dsonar.organization=lei-129870
+          -Dsonar.projectKey=lei-129870_battleship2-129870
+          -Dsonar.qualitygate.wait=true
+
+      - name: Autenticar no Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Construir e enviar imagem Docker
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/battleship-game:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/battleship-game:${{ github.sha }}
+
+  pages-update:
+    needs: quality-and-container
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages_deploy.outputs.page_url }}
+    steps:
+      - name: Obter codigo fonte
+        uses: actions/checkout@v4
+
+      - name: Preparar ambiente Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Atualizar javadoc em docs/apidocs
+        run: |
+          mvn -B -q javadoc:javadoc -Ddoclint=none -Dmaven.javadoc.failOnError=false
+          JAVADOC_DIR=$(find target -type d -name apidocs | head -1)
+          rm -rf docs/apidocs
+          cp -r "$JAVADOC_DIR" docs/apidocs
+
+      - name: Empacotar pasta docs para o Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+      - name: Publicar no GitHub Pages
+        id: pages_deploy
+        uses: actions/deploy-pages@v4
