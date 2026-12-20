@@ -1,85 +1,64 @@
-# 129870 - Vasco Guedes
-name: Complete Workflow 129870
+name: Complete CI/CD 129870
 
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
-env:
-  IMAGE_NAME: battleship-game
+concurrency:
+  group: complete-cicd-129870
+  cancel-in-progress: true
 
 jobs:
-  build-test:
+  build-test-publish:
+    name: Build, testes, qualidade e Docker
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '21'
-          cache: maven
-
-      - name: Verificar dependencias
-        run: mvn -B dependency:resolve
-
-      - name: Compilar
-        run: mvn -B clean compile
-
-      - name: Testes unitarios
-        run: mvn -B test
-
-  sonar:
-    needs: build-test
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: 1. Checkout do codigo
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
+      - name: Configurar JDK 21
+        uses: actions/setup-java@v5
         with:
-          distribution: 'temurin'
+          distribution: temurin
           java-version: '21'
           cache: maven
 
-      - name: Analise e Quality Gate
+      - name: 2. Verificar dependencias
+        run: |
+          mvn -B dependency:resolve
+          mvn -B dependency:tree
+
+      - name: Checkstyle 129870
+        run: |
+          wget -q https://github.com/checkstyle/checkstyle/releases/download/checkstyle-10.15.0/checkstyle-10.15.0-all.jar -O checkstyle.jar
+          java -jar checkstyle.jar -c checkstyle-129870.xml src/
+
+      - name: 3. Compilar o projeto
+        run: mvn -B clean compile
+
+      - name: 4. Executar os testes unitarios
+        run: mvn -B test
+
+      - name: 5. SonarQube Cloud (Quality Gate)
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN_129829 }}
         run: >
-          mvn -B verify
-          org.sonarsource.scanner.maven:sonar-maven-plugin:5.9.0.7382:sonar
+          mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
           -Dsonar.host.url=https://sonarcloud.io
           -Dsonar.organization=lei-129829
           -Dsonar.projectKey=lei-129829_battleship2-129829
           -Dsonar.qualitygate.wait=true
 
-  docker:
-    needs: sonar
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '21'
-          cache: maven
-
       - name: Gerar o JAR
-        run: mvn -B clean package -DskipTests
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        run: mvn -B package -DskipTests
 
       - name: Login no Docker Hub
         uses: docker/login-action@v3
@@ -87,56 +66,39 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build e push da imagem
+      - name: Configurar Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: 6 e 7. Construir e publicar a imagem no Docker Hub
         uses: docker/build-push-action@v6
         with:
           context: .
           push: true
           tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/battleship-game:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/battleship-game:${{ github.sha }}
 
-  pages:
-    needs: docker
+      - name: Gerar Javadoc em docs/apidocs
+        run: |
+          mvn -B -q javadoc:javadoc -Ddoclint=none -Dmaven.javadoc.failOnError=false
+          d=$(find target -type d -name apidocs | head -1)
+          rm -rf docs/apidocs
+          mkdir -p docs
+          cp -r "$d" docs/apidocs
+
+      - name: Preparar artefacto do GitHub Pages
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: docs
+
+  deploy-pages:
+    name: 8. Atualizar documentacao no GitHub Pages
+    needs: build-test-publish
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '21'
-          cache: maven
-
-      - name: Gerar site Maven e Javadoc
-        run: |
-          mvn -B site
-          mvn -B javadoc:javadoc
-
-      - name: Montar pasta do site
-        run: |
-          mkdir -p _site
-          if [ -d docs ]; then cp -r docs/. _site/; fi
-          if [ -d target/site ]; then cp -rn target/site/. _site/; fi
-          if [ -f index.html ]; then cp index.html _site/index.html; fi
-
-      - name: Configurar Pages
-        uses: actions/configure-pages@v5
-
-      - name: Upload do artefacto
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: _site
-
-      - name: Deploy
+      - name: Deploy para o GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
