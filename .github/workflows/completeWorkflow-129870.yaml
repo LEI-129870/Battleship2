@@ -16,10 +16,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Obter codigo fonte
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Preparar ambiente Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -39,12 +39,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Obter codigo fonte
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
       - name: Preparar ambiente Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -54,7 +54,7 @@ jobs:
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN_129829 }}
         run: >
-          mvn -B sonar:sonar
+          mvn -B org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
           -Dsonar.host.url=https://sonarcloud.io
           -Dsonar.organization=lei-129870
           -Dsonar.projectKey=lei-129870_battleship2-129870
@@ -83,10 +83,10 @@ jobs:
       url: ${{ steps.pages_deploy.outputs.page_url }}
     steps:
       - name: Obter codigo fonte
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Preparar ambiente Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -104,6 +104,9 @@ jobs:
         with:
           path: docs
 
+      - name: Publicar no GitHub Pages
+        id: pages_deploy
+        uses: actions/deploy-pages@v4
       - name: Publicar no GitHub Pages
         id: pages_deploy
         uses: actions/deploy-pages@v4
